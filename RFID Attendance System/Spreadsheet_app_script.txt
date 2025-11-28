@@ -1,0 +1,136 @@
+var ss = SpreadsheetApp.openById('Enter Sheet ID');
+var sheet = ss.getSheetByName('Sheet1');
+var timezone = "Enter Time Zone of Your Country";
+
+function doGet(e){
+  Logger.log(JSON.stringify(e));
+  
+  // Ensure headers are set
+  setupHeaders();
+  
+  // Check if regId and name parameters exist
+  if (!e.parameter || !e.parameter.regId || !e.parameter.name) {
+    return ContentService.createTextOutput("Error: Both Reg_Id and Name are required");
+  }
+  
+  var regId = stripQuotes(e.parameter.regId.toString());
+  var name = stripQuotes(e.parameter.name.toString());
+  var Curr_Date = new Date();
+  var Curr_Time = Utilities.formatDate(Curr_Date, timezone, 'hh:mm:ss a'); // This includes AM/PM
+  var todayDate = Utilities.formatDate(Curr_Date, timezone, 'yyyy-MM-dd');
+  
+  var lastRow = sheet.getLastRow();
+  var data = [];
+  if (lastRow > 1) {
+    data = sheet.getRange(2, 1, lastRow - 1, 5).getValues(); // 5 columns
+  }
+  
+  // Find today's entry for this Reg_Id and Name
+  var existingEntry = null;
+  for (var i = 0; i < data.length; i++) {
+    var row = data[i];
+    var entryName = row[0] ? row[0].toString() : '';
+    var entryRegid = row[1] ? row[1].toString() : '';
+    var entryDate = row[2];
+    var exitTime = row[4];
+    
+    // Handle both Date objects and string dates
+    var entryDateStr;
+    if (entryDate instanceof Date) {
+      entryDateStr = Utilities.formatDate(entryDate, timezone, 'yyyy-MM-dd');
+    } else if (entryDate) {
+      entryDateStr = entryDate.toString();
+    } else {
+      continue;
+    }
+    
+    // Updated condition to include both name and regId
+    if (entryName === name && entryRegid === regId && entryDateStr === todayDate) {
+      existingEntry = {
+        rowIndex: i + 2,
+        name: entryName,
+        regId: entryRegid,
+        exitTime: exitTime
+      };
+      break;
+    }
+  }
+  
+  if (!existingEntry) {
+    // First scan → create new entry
+    var nextRow = sheet.getLastRow() + 1;
+    sheet.getRange("A" + nextRow).setValue(name);
+    sheet.getRange("B" + nextRow).setValue(regId);
+    sheet.getRange("C" + nextRow).setValue(todayDate);
+    sheet.getRange("D" + nextRow).setValue(Curr_Time);
+    
+    // Format the time columns to ensure AM/PM displays correctly
+    sheet.getRange("D" + nextRow).setNumberFormat("hh:mm:ss AM/PM");
+    
+    return ContentService.createTextOutput("SUCCESS: Entry recorded for " + name + " (ID: " + regId + ") at " + Curr_Time);
+    
+  } else if (!existingEntry.exitTime || existingEntry.exitTime === "") {
+    // Second scan → update exit time
+    sheet.getRange("E" + existingEntry.rowIndex).setValue(Curr_Time);
+    
+    // Format the exit time to ensure AM/PM displays correctly
+    sheet.getRange("E" + existingEntry.rowIndex).setNumberFormat("hh:mm:ss AM/PM");
+    
+    return ContentService.createTextOutput("SUCCESS: Exit recorded for " + name + " (ID: " + regId + ") at " + Curr_Time);
+    
+  } else {
+    // Already has entry and exit
+    return ContentService.createTextOutput("REJECTED: Already recorded entry & exit for " + name + " (ID: " + regId + ") today");
+  }
+}
+
+function setupHeaders() {
+  var headers = sheet.getRange("A1:E1").getValues()[0]; // 5 columns
+  
+  // Check if headers need to be set
+  if (!headers[0] || headers[0] !== "Name") {
+    sheet.getRange("A1").setValue("Name");
+    sheet.getRange("B1").setValue("Reg_Id");
+    sheet.getRange("C1").setValue("Date");
+    sheet.getRange("D1").setValue("Entry Time");
+    sheet.getRange("E1").setValue("Exit Time");
+    
+    // Format headers
+    var headerRange = sheet.getRange("A1:E1");
+    headerRange.setFontWeight("bold");
+    headerRange.setBackground("#e6e6e6");
+    sheet.setFrozenRows(1);
+    
+    // Set column widths for better visibility
+    sheet.setColumnWidth(1, 150); // Name column
+    sheet.setColumnWidth(2, 120); // Reg_Id column
+    sheet.setColumnWidth(3, 120); // Date column
+    sheet.setColumnWidth(4, 120); // Entry Time column
+    sheet.setColumnWidth(5, 120); // Exit Time column
+    
+    // Format the entire time columns to show AM/PM
+    var lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      sheet.getRange("D2:D").setNumberFormat("hh:mm:ss AM/PM");
+      sheet.getRange("E2:E").setNumberFormat("hh:mm:ss AM/PM");
+    }
+  }
+}
+
+function stripQuotes(value) {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  return value.toString().replace(/^["']|['"]$/g, "");
+}
+
+// Function to fix existing time formats if needed
+function fixTimeFormats() {
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    // Format all existing entry and exit times
+    sheet.getRange("D2:D" + lastRow).setNumberFormat("hh:mm:ss AM/PM");
+    sheet.getRange("E2:E" + lastRow).setNumberFormat("hh:mm:ss AM/PM");
+    Logger.log("Time formats updated for " + (lastRow - 1) + " rows");
+  }
+}
