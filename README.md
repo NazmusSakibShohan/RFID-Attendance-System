@@ -22,7 +22,9 @@ This project is ideal for **universities, clubs, classrooms, labs, offices**, an
 
 ## 🧠 System Overview
 
-**Flow:**
+**Flow Chart:**
+
+
 ![alt text](./RFID_Attendance_System/flow-chart.png)
 
 1. User taps RFID card
@@ -39,8 +41,7 @@ This project is ideal for **universities, clubs, classrooms, labs, offices**, an
 * RFID Cards / Tags (MIFARE Classic)
 * Jumper Wires
 * Breadboard
-* Active LOW Buzzer (optional)
-* LED indicators (optional)
+* Passive LOW Buzzer (optional)
 
 ---
 
@@ -77,11 +78,11 @@ This project is ideal for **universities, clubs, classrooms, labs, offices**, an
 ## 📜 Google Apps Script Features
 
 * Auto-creates headers if missing
-* Asia/Dhaka timezone support
+* Your timezone support
 * First scan → Entry Time
 * Next scans → Exit Time update
 * Exit count tracking
-* Prevents duplicate rows for same day
+* Prevents duplicate rows for the same day
 * AM/PM formatted time
 
 ---
@@ -133,7 +134,6 @@ Used to **store Name & Reg_ID** into RFID card memory blocks.
 | Issue                  | Solution                    |
 | ---------------------- | --------------------------- |
 | Authentication failed  | Check 3.3V power & wiring   |
-| Exit time not updating | Use latest Apps Script      |
 | Duplicate scans        | Debounce logic added        |
 | Garbled text           | Ensure printable ASCII only |
 
@@ -167,12 +167,6 @@ This project is licensed under the **MIT License**.
 
 ---
 
-## 🧑‍💻 Author
 
-**Nazmus Sakib Shohan**
-CSE Student | IoT & Embedded Systems Enthusiast
-RFID Attendance System Developer
-
----
 
 ⭐ If you find this project useful, don’t forget to **star the repository**!
