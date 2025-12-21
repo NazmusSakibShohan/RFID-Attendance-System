@@ -13,10 +13,11 @@ MFRC522 mfrc522(SS_PIN, RST_PIN);
 MFRC522::MIFARE_Key key;
 MFRC522::StatusCode status;
 
-// Define blocks for both name and regId - MUST MATCH CARD CONFIG CODE
+// Define blocks for both name and regId
 int nameBlock = 4;        // Block for reading name 
 int regIdBlock = 5;       // Block for reading regId 
 
+// Increased buffer size to 18 bytes as required by MFRC522
 byte bufferLen = 18;
 byte readBlockData[18];
 
@@ -24,12 +25,15 @@ byte readBlockData[18];
 const String sheet_url = "Your Google Apps Script URL";
 
 // Replace with your WiFi credentials
-#define WIFI_SSID "YOUR_WIFI_SSID"
-#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#define WIFI_SSID "Your WIFI SSID"
+#define WIFI_PASSWORD "Your WIFI PASSWORD"
 
 bool wifiConnected = false;
 unsigned long lastCardRead = 0;
 const unsigned long CARD_READ_INTERVAL = 3000; // 3 seconds between reads
+
+// Buzzer frequencies
+#define BUZZER_FREQ 2000  // 2000 Hz frequency for buzzer
 
 void setup() {
   Serial.begin(9600);
@@ -38,9 +42,9 @@ void setup() {
   SPI.begin();
   mfrc522.PCD_Init();
   
-  // Initialize buzzer
+  // Initialize buzzer pin for LOW-level trigger
   pinMode(BUZZER, OUTPUT);
-  digitalWrite(BUZZER, HIGH);
+  digitalWrite(BUZZER, HIGH); // Set HIGH to keep buzzer OFF initially (inverted logic)
   
   // Initialize key
   for (byte i = 0; i < 6; i++) {
@@ -50,6 +54,7 @@ void setup() {
   Serial.println();
   Serial.println("=== RFID Attendance System ===");
   Serial.println("Reading from blocks 4 (name) and 5 (ID)");
+  Serial.println("Buzzer: LOW-level trigger (active LOW)");
   
   // Connect to WiFi
   connectToWiFi();
@@ -91,7 +96,6 @@ void loop() {
   String name = readBlock(nameBlock);
   if (name.length() == 0) {
     Serial.println("Failed to read name from card");
-    beep(3); // Error beep
     resetRFID();
     return;
   }
@@ -100,7 +104,6 @@ void loop() {
   String regId = readBlock(regIdBlock);
   if (regId.length() == 0) {
     Serial.println("Failed to read RegId from card");
-    beep(3); // Error beep
     resetRFID();
     return;
   }
@@ -125,7 +128,6 @@ void loop() {
     sendToGoogleApps(name, regId);
   } else {
     Serial.println("WiFi not connected - data not sent");
-    beep(3); // Error beep for no WiFi
   }
   
   resetRFID();
@@ -134,15 +136,22 @@ void loop() {
 String readBlock(int blockNum) {
   String result = "";
   
-  // Authenticate
-  status = mfrc522.PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_A, blockNum, &key, &(mfrc522.uid));
+  // Authenticate with the sector trailer (every 4th block starting from 3)
+  byte sectorTrailer = (blockNum / 4) * 4 + 3;
+  
+  status = mfrc522.PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_A, sectorTrailer, &key, &(mfrc522.uid));
   if (status != MFRC522::STATUS_OK) {
     Serial.print("Authentication failed for Block ");
     Serial.print(blockNum);
-    Serial.print(": ");
+    Serial.print(" (Sector Trailer: ");
+    Serial.print(sectorTrailer);
+    Serial.print("): ");
     Serial.println(mfrc522.GetStatusCodeName(status));
     return result;
   }
+  
+  // Reset buffer length before each read
+  bufferLen = 18;
   
   // Read block
   status = mfrc522.MIFARE_Read(blockNum, readBlockData, &bufferLen);
@@ -154,8 +163,12 @@ String readBlock(int blockNum) {
     return result;
   }
   
+  Serial.print("Successfully read ");
+  Serial.print(bufferLen);
+  Serial.println(" bytes from block " + String(blockNum));
+  
   // Convert byte array to string (only printable characters)
-  for (int j = 0; j < 16; j++) {
+  for (int j = 0; j < 16; j++) { // Only read 16 bytes (block size)
     if (readBlockData[j] >= 32 && readBlockData[j] <= 126) { // Printable ASCII
       result += (char)readBlockData[j];
     } else if (readBlockData[j] != 0) {
@@ -208,13 +221,11 @@ void sendToGoogleApps(String name, String regId) {
     } else {
       Serial.println("Error in HTTP request: " + String(httpCode));
       Serial.println("Error: " + https.errorToString(httpCode));
-      beep(3); // Error beep
     }
     
     https.end();
   } else {
     Serial.println("Unable to connect to server");
-    beep(3); // Error beep
   }
 }
 
@@ -277,17 +288,47 @@ void connectToWiFi() {
   }
 }
 
+
 void beep(int times) {
   for (int i = 0; i < times; i++) {
-    digitalWrite(BUZZER, LOW);
-    delay(100);
-    digitalWrite(BUZZER, HIGH);
-    delay(100);
+    unsigned long startTime = millis();
+    while (millis() - startTime < 200) { // Beep for 200ms
+      digitalWrite(BUZZER, LOW);
+      delayMicroseconds(500000 / BUZZER_FREQ);
+      digitalWrite(BUZZER, HIGH);
+      delayMicroseconds(500000 / BUZZER_FREQ);
+    }
+    
+    if (i < times - 1) {
+      delay(100); // Gap between beeps
+    }
   }
+  // Ensure buzzer is off after beeping
+  digitalWrite(BUZZER, HIGH);
 }
 
 void resetRFID() {
   mfrc522.PICC_HaltA();
   mfrc522.PCD_StopCrypto1();
-  delay(100); // Small delay before next read
+  delay(50); // Small delay before next read
+}
+
+// Debug function to scan and display all readable blocks
+void scanCardBlocks() {
+  Serial.println("Scanning all card blocks...");
+  
+  for (int block = 0; block < 64; block++) {
+    // Skip sector trailers (every 4th block starting from 3)
+    if ((block + 1) % 4 == 0) {
+      continue;
+    }
+    
+    String data = readBlock(block);
+    if (data.length() > 0) {
+      Serial.print("Block ");
+      Serial.print(block);
+      Serial.print(": ");
+      Serial.println(data);
+    }
+  }
 }
