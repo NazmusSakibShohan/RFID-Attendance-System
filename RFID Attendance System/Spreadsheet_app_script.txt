@@ -16,23 +16,23 @@ function doGet(e){
   var regId = stripQuotes(e.parameter.regId.toString());
   var name = stripQuotes(e.parameter.name.toString());
   var Curr_Date = new Date();
-  var Curr_Time = Utilities.formatDate(Curr_Date, timezone, 'hh:mm:ss a'); // This includes AM/PM
+  var Curr_Time = Utilities.formatDate(Curr_Date, timezone, 'hh:mm:ss a');
   var todayDate = Utilities.formatDate(Curr_Date, timezone, 'yyyy-MM-dd');
   
   var lastRow = sheet.getLastRow();
   var data = [];
   if (lastRow > 1) {
-    data = sheet.getRange(2, 1, lastRow - 1, 5).getValues(); // 5 columns
+    data = sheet.getRange(2, 1, lastRow - 1, 6).getValues(); // Now 6 columns
   }
   
-  // Find today's entry for this Reg_Id and Name
-  var existingEntry = null;
+  // Find all entries for this Reg_Id and Name on today's date
+  var todayEntries = [];
   for (var i = 0; i < data.length; i++) {
     var row = data[i];
     var entryName = row[0] ? row[0].toString() : '';
     var entryRegid = row[1] ? row[1].toString() : '';
     var entryDate = row[2];
-    var exitTime = row[4];
+    var exitCount = row[5] || 0; // Column F: No of Exit Time
     
     // Handle both Date objects and string dates
     var entryDateStr;
@@ -44,48 +44,54 @@ function doGet(e){
       continue;
     }
     
-    // Updated condition to include both name and regId
+    // Check if this row is for the same person and today's date
     if (entryName === name && entryRegid === regId && entryDateStr === todayDate) {
-      existingEntry = {
+      todayEntries.push({
         rowIndex: i + 2,
         name: entryName,
         regId: entryRegid,
-        exitTime: exitTime
-      };
-      break;
+        entryTime: row[3],
+        exitTime: row[4],
+        exitCount: exitCount
+      });
     }
   }
   
-  if (!existingEntry) {
-    // First scan → create new entry
+  if (todayEntries.length === 0) {
+    // First scan of the day → create new entry
     var nextRow = sheet.getLastRow() + 1;
     sheet.getRange("A" + nextRow).setValue(name);
     sheet.getRange("B" + nextRow).setValue(regId);
     sheet.getRange("C" + nextRow).setValue(todayDate);
     sheet.getRange("D" + nextRow).setValue(Curr_Time);
+    sheet.getRange("F" + nextRow).setValue(0); // Initialize exit count to 0
     
     // Format the time columns to ensure AM/PM displays correctly
     sheet.getRange("D" + nextRow).setNumberFormat("hh:mm:ss AM/PM");
     
     return ContentService.createTextOutput("SUCCESS: Entry recorded for " + name + " (ID: " + regId + ") at " + Curr_Time);
     
-  } else if (!existingEntry.exitTime || existingEntry.exitTime === "") {
-    // Second scan → update exit time
-    sheet.getRange("E" + existingEntry.rowIndex).setValue(Curr_Time);
+  } else {
+    // There are existing entries for today
+    var latestEntry = todayEntries[todayEntries.length - 1]; // Get the last entry for today
+    
+    // Update exit time and increment exit count
+    var currentExitCount = latestEntry.exitCount || 0;
+    var newExitCount = currentExitCount + 1;
+    
+    // Update exit time (always the latest scan time)
+    sheet.getRange("E" + latestEntry.rowIndex).setValue(Curr_Time);
+    sheet.getRange("F" + latestEntry.rowIndex).setValue(newExitCount);
     
     // Format the exit time to ensure AM/PM displays correctly
-    sheet.getRange("E" + existingEntry.rowIndex).setNumberFormat("hh:mm:ss AM/PM");
+    sheet.getRange("E" + latestEntry.rowIndex).setNumberFormat("hh:mm:ss AM/PM");
     
-    return ContentService.createTextOutput("SUCCESS: Exit recorded for " + name + " (ID: " + regId + ") at " + Curr_Time);
-    
-  } else {
-    // Already has entry and exit
-    return ContentService.createTextOutput("REJECTED: Already recorded entry & exit for " + name + " (ID: " + regId + ") today");
+    return ContentService.createTextOutput("SUCCESS: Exit #" + newExitCount + " recorded for " + name + " (ID: " + regId + ") at " + Curr_Time);
   }
 }
 
 function setupHeaders() {
-  var headers = sheet.getRange("A1:E1").getValues()[0]; // 5 columns
+  var headers = sheet.getRange("A1:F1").getValues()[0]; // Now 6 columns
   
   // Check if headers need to be set
   if (!headers[0] || headers[0] !== "Name") {
@@ -94,9 +100,10 @@ function setupHeaders() {
     sheet.getRange("C1").setValue("Date");
     sheet.getRange("D1").setValue("Entry Time");
     sheet.getRange("E1").setValue("Exit Time");
+    sheet.getRange("F1").setValue("No of Exit Time");
     
     // Format headers
-    var headerRange = sheet.getRange("A1:E1");
+    var headerRange = sheet.getRange("A1:F1");
     headerRange.setFontWeight("bold");
     headerRange.setBackground("#e6e6e6");
     sheet.setFrozenRows(1);
@@ -107,6 +114,7 @@ function setupHeaders() {
     sheet.setColumnWidth(3, 120); // Date column
     sheet.setColumnWidth(4, 120); // Entry Time column
     sheet.setColumnWidth(5, 120); // Exit Time column
+    sheet.setColumnWidth(6, 120); // No of Exit Time column
     
     // Format the entire time columns to show AM/PM
     var lastRow = sheet.getLastRow();
